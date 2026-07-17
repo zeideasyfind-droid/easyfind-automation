@@ -2,7 +2,8 @@ fastapi
 uvicorn[standard]
 gspread
 google-auth
-google-genai
+google-cloud-aiplatform
 requests
 pydantic
 python-dotenv
+google-cloud-aiplatform

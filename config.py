@@ -6,7 +6,11 @@ load_dotenv()
 
 # API Keys
 FIRECRAWL_API_KEY: str = os.getenv("FIRECRAWL_API_KEY", "")
-GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")  # kept for reference; Vertex AI uses ADC
+
+# Vertex AI
+VERTEX_PROJECT: str = os.getenv("VERTEX_PROJECT", "easyfind-webhook")
+VERTEX_LOCATION: str = os.getenv("VERTEX_LOCATION", "asia-south1")
 
 # Google Sheets
 GOOGLE_CREDENTIALS_PATH: str = os.getenv("GOOGLE_CREDENTIALS_PATH", "credentials.json")

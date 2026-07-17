@@ -3,6 +3,9 @@ easyfind-automation — Module 1: Property Scout
 FastAPI entry point exposing POST /api/v1/scout
 """
 
+import os
+import json
+import logging
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, HttpUrl
@@ -34,18 +37,40 @@ class ScoutResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Startup Validation
+# Startup: Authentication & Config Validation
 # ---------------------------------------------------------------------------
 
 @app.on_event("startup")
-async def startup_validation():
-    from config import write_credentials_from_env, validate_config
-    import logging
-    # Write credentials.json from secret before validation
-    try:
-        write_credentials_from_env()
-    except EnvironmentError as e:
-        logging.error(f"[CREDENTIALS] {e}")
+async def startup_handler():
+    """
+    Dynamic credential resolution (priority order):
+
+    1. GOOGLE_APPLICATION_CREDENTIALS already set → use it directly (Cloud Run
+       with mounted secret, or local dev with an explicit path).
+    2. GOOGLE_SERVICE_ACCOUNT_JSON secret exists → write credentials.json to an
+       absolute path and set GOOGLE_APPLICATION_CREDENTIALS at runtime.
+    3. Neither is present → fall back to Application Default Credentials (ADC),
+       which Cloud Run satisfies automatically via its attached service account.
+    """
+    if os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"):
+        logging.info("[AUTH] Using existing GOOGLE_APPLICATION_CREDENTIALS path.")
+    else:
+        raw_json = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "")
+        if raw_json:
+            creds_path = "/home/runner/workspace/credentials.json"
+            try:
+                parsed = json.loads(raw_json)
+                with open(creds_path, "w") as f:
+                    json.dump(parsed, f)
+                os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = creds_path
+                logging.info(f"[AUTH] Wrote credentials.json → set GOOGLE_APPLICATION_CREDENTIALS={creds_path}")
+            except json.JSONDecodeError as e:
+                logging.error(f"[AUTH] GOOGLE_SERVICE_ACCOUNT_JSON is not valid JSON: {e}")
+        else:
+            logging.info("[AUTH] No explicit credentials found — falling back to Application Default Credentials (ADC).")
+
+    # Config validation
+    from config import validate_config
     try:
         validate_config()
     except EnvironmentError as e:
@@ -68,7 +93,7 @@ async def health():
 @app.post("/api/v1/scout", response_model=ScoutResponse)
 async def scout_property(request: ScoutRequest):
     """
-    Chain: Scrape with Firecrawl → Extract with OpenAI → Normalize → Append to Google Sheets.
+    Chain: Scrape with Firecrawl → Extract with Vertex AI Gemini → Normalize → Append to Google Sheets.
 
     Request body:
         { "url": "https://www.magicbricks.com/property-for-rent/..." }
