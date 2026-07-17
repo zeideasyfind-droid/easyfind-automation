@@ -1,0 +1,182 @@
+🏗️ Architectural Overview for Replit Agent
+We will build this as a FastAPI backend app inside Replit, containerized for effortless deployment to Google Cloud Run.
+
+Scraping Strategy: We will use Firecrawl (/scrape or /crawl endpoints) to bypass Cloudflare/bot protections on major portals, extracting the raw HTML/markdown structure.
+
+Extraction Strategy: We will pass the raw content to Gemini / OpenAI structured outputs (Pydantic parsing) using your highly strict JSON schema.
+
+Storage Strategy: Authenticate via a Google Service Account using the google-auth and gspread libraries to dynamically find the next empty row in the April 2026 - March 2027 tab.
+
+📋 Phase 1: Repository Structure & Setup
+Replit Agent should initialize the brand-new repository (easyfind-automation) with the following clean layout to isolate Module 1 cleanly from future modules.
+
+Plaintext
+easyfind-automation/
+│
+├── .replit
+├── replit.nix
+├── requirements.txt
+├── Dockerfile
+├── main.py                 # FastAPI Application entry point
+├── config.py               # Environments, API keys, Sheet configurations
+│
+├── modules/
+│   ├── __init__.py
+│   └── property_scout/     # Module 1 Domain
+│       ├── __init__.py
+│       ├── crawler.py      # Firecrawl client interface
+│       ├── extractor.py    # LLM Structured extraction & Schema normalization
+│       └── sheets_sync.py  # Google Sheets API writing logic
+│
+└── credentials.json        # Service account keys (Injected via Replit Secrets)
+💻 Core Implementation Code Blocks
+Instruct Replit Agent to implement the following production-ready python structures.
+
+1. Data Contract & Absolute Normalization Rules (modules/property_scout/extractor.py)
+We will use pydantic to enforce the exact JSON shape you requested, while adding advanced normalization steps under the hood (handling currency cleaning, floor formatting, and property metrics).
+
+Python
+import re
+from typing import Optional
+from pydantic import BaseModel, Field
+
+class PropertySchema(BaseModel):
+    portal_name: str = Field(..., description="Name of the portal (e.g., 99acres, MagicBricks, Housing)")
+    portal_url: str = Field(..., description="The direct URL of the property listing provided")
+    bhk: str = Field(..., description="Number of bedrooms, normalized to integer string (e.g., '2', '3', '4')")
+    bathroom: str = Field(..., description="Number of bathrooms (e.g., '2', '3')")
+    balcony: str = Field(..., description="Number of balconies (e.g., '1', '2')")
+    utility: str = Field(..., description="Availability of utility area or servant room (e.g., 'Yes', 'No')")
+    rent: str = Field(..., description="Monthly rent normalized as a clean number string without characters (e.g., '45000')")
+    maintenance: str = Field(..., description="Maintenance cost normalized to numeric string. If included in rent, explicitly state 'Included'")
+    deposit: str = Field(..., description="Security deposit normalized to numeric string (e.g., '200000')")
+    sqft: str = Field(..., description="Super built-up or carpet area in numbers only (e.g., '1200')")
+    floor: str = Field(..., description="Current floor / Total floors format (e.g., '3/5', 'Ground/4', '2/8')")
+    available_from: str = Field(..., description="Date or availability state (e.g., 'Immediate', '2026-05-01')")
+    preferred_tenant: str = Field(..., description="Tenant preference (e.g., 'Family', 'Bachelors', 'Anyone')")
+    pets: str = Field(..., description="Pet policy details if mentioned, otherwise leave blank")
+    apartment_type: str = Field(..., description="Type: Multi-storey Apartment, Independent House, Villa, Penthouse")
+    apartment_name: str = Field(..., description="Name of the gated community/building (e.g., 'Sandeep Square')")
+    owner_name: str = Field(..., description="Name of the poster/owner if listed")
+    owner_contact: str = Field(..., description="Contact numbers found in the text")
+    location: str = Field(..., description="Specific micro-market/locality (e.g., 'Kasavanahalli', 'Horamavu')")
+    maps_link: str = Field(..., description="Google Maps URL if extracted directly from metadata or text")
+
+def normalize_financials(value: str) -> str:
+    """
+    Advanced Normalization Engine:
+    Converts formats like 'Rs. 45k', '45,000/-', '2.5 Lakhs' into clean standard numbers.
+    """
+    if not value or value.lower() in ['none', 'na', '']:
+        return ""
+    
+    cleaned = value.lower().replace(",", "").replace("/-", "").strip()
+    
+    # Handle Lakhs conversion
+    if 'lakh' in cleaned:
+        num_part = re.findall(r"[-+]?\d*\.\d+|\d+", cleaned)
+        if num_part:
+            return str(int(float(num_part[0]) * 100000))
+            
+    # Handle K (Thousands) conversion
+    if 'k' in cleaned:
+        num_part = re.findall(r"[-+]?\d*\.\d+|\d+", cleaned)
+        if num_part:
+            return str(int(float(num_part[0]) * 1000))
+            
+    # Standard numerical extraction
+    digits = re.findall(r"\d+", cleaned)
+    return digits[0] if digits else value
+2. Firecrawl Integration Component (modules/property_scout/crawler.py)
+This script uses your Firecrawl API credentials to scrape modern Single Page Apps (SPAs) like MagicBricks and CommonFloor dynamically, converting the visual clutter into readable markdown.
+
+Python
+import os
+import requests
+from typing import Dict, Any
+
+class FirecrawlScraper:
+    def __init__(self):
+        self.api_key = os.getenv("FIRECRAWL_API_KEY")
+        self.base_url = "https://api.firecrawl.dev/v1/scrape"
+        
+    def scrape_url(self, target_url: str) -> str:
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json"
+        }
+        payload = {
+            "url": target_url,
+            "formats": ["markdown"],
+            "onlyMainContent": True
+        }
+        
+        response = requests.post(self.base_url, json=payload, headers=headers)
+        if response.status_code == 200:
+            return response.json().get("data", {}).get("markdown", "")
+        else:
+            raise Exception(f"Firecrawl Extraction Failed: {response.text}")
+3. Intelligent Data Appending Component (modules/property_scout/sheets_sync.py)
+This connects directly to your sheet 1UGocHOV_ekLUKaWOWiq6toZteQjgmnYPrAqe1fss4Ho and targeting the exact April 2026 - March 2027 tab.
+
+Python
+import gspread
+from google.oauth2.service_account import Credentials
+from typing import Dict, Any
+
+class GoogleSheetsSync:
+    def __init__(self):
+        self.scopes = [
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive"
+        ]
+        # credentials.json will be stored safely in Replit Secrets/Files
+        self.creds = Credentials.from_service_account_file("credentials.json", scopes=self.scopes)
+        self.client = gspread.authorize(self.creds)
+        self.sheet_id = "1UGocHOV_ekLUKaWOWiq6toZteQjgmnYPrAqe1fss4Ho"
+        
+    def append_property(self, data: Dict[str, Any]):
+        spreadsheet = self.client.open_by_key(self.sheet_id)
+        # Targeting the strict historical tracking tab requested
+        worksheet = spreadsheet.worksheet("April 2026 - March 2027")
+        
+        # Flatten dictionary matching your schema sequence order
+        row_data = [
+            data.get("portal_name", ""),
+            data.get("portal_url", ""),
+            data.get("bhk", ""),
+            data.get("bathroom", ""),
+            data.get("balcony", ""),
+            data.get("utility", ""),
+            data.get("rent", ""),
+            data.get("maintenance", ""),
+            data.get("deposit", ""),
+            data.get("sqft", ""),
+            data.get("floor", ""),
+            data.get("available_from", ""),
+            data.get("preferred_tenant", ""),
+            data.get("pets", ""),
+            data.get("apartment_type", ""),
+            data.get("apartment_name", ""),
+            data.get("owner_name", ""),
+            data.get("owner_contact", ""),
+            data.get("location", ""),
+            data.get("maps_link", "")
+        ]
+        
+        # Appends directly below the first available empty row automatically
+        worksheet.append_row(row_data, value_input_option="USER_ENTERED")
+🚀 Replit Agent Step-by-Step Prompt Workflow
+Copy and paste this step list exactly into your Replit Agent interaction window to build Module 1 sequentially:
+
+Step 1: Environment Setup
+"Please establish the directory architecture for easyfind-automation. Create requirements.txt containing: fastapi, uvicorn, gspread, google-auth, requests, pydantic, openai. Set up the configuration parser to accept FIRECRAWL_API_KEY, OPENAI_API_KEY, and a path to credentials.json for Google Cloud authentication."
+
+Step 2: Build the Scraping & Extraction Layer
+"Implement modules/property_scout/crawler.py using Firecrawl to fetch markdown out of raw target URLs. Next, implement modules/property_scout/extractor.py using OpenAI structured outputs or Gemini Pydantic parser matching the exact JSON key specification. Include data normalization filters for Rent, Deposit, Maintenance costs, and Floor configurations."
+
+Step 3: Connect Storage Layer
+"Write modules/property_scout/sheets_sync.py to establish connection with Google Sheet ID 1UGocHOV_ekLUKaWOWiq6toZteQjgmnYPrAqe1fss4Ho. Program it to switch context to the sheet tab April 2026 - March 2027 and map incoming extracted JSON fields directly to an append_row call starting at the first true blank row."
+
+Step 4: Expose API Trigger Endpoint
+"Build the unified main.py entry file exposing a clean POST /api/v1/scout endpoint. It must accept a payload structured like {"url": "TARGET_PORTAL_LINK"}. Chain the workflow synchronously: Scrape with Firecrawl -> Extract with LLM parser -> Normalize outputs -> Append to the master tracking inventory sheet. Return the final clean JSON layout to the client browser."
