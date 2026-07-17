@@ -10,8 +10,8 @@ GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
 
 # Google Sheets
 GOOGLE_CREDENTIALS_PATH: str = os.getenv("GOOGLE_CREDENTIALS_PATH", "credentials.json")
-SHEET_ID: str = "1UGocHOV_ekLUKaWOWiq6toZteQjgmnYPrAqe1fss4Ho"
-SHEET_TAB: str = "April 2026 - March 2027"
+SHEET_ID: str = os.getenv("SHEET_ID", "1UGocHOV_ekLUKaWOWiq6toZteQjgmnYPrAqe1fss4Ho")
+SHEET_TAB: str = os.getenv("SHEET_TAB", "April 2026 - March 2027")
 
 
 def write_credentials_from_env():
