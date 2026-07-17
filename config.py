@@ -10,7 +10,7 @@ GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")  # kept for reference; Ver
 
 # Vertex AI
 VERTEX_PROJECT: str = os.getenv("VERTEX_PROJECT", "easyfind-webhook")
-VERTEX_LOCATION: str = os.getenv("VERTEX_LOCATION", "asia-south1")
+VERTEX_LOCATION: str = os.getenv("VERTEX_LOCATION", "us-central1")
 
 # Google Sheets
 GOOGLE_CREDENTIALS_PATH: str = os.getenv("GOOGLE_CREDENTIALS_PATH", "credentials.json")
