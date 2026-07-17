@@ -6,4 +6,3 @@ google-cloud-aiplatform
 requests
 pydantic
 python-dotenv
-google-cloud-aiplatform

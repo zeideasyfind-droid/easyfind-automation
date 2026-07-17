@@ -8,7 +8,7 @@ import json
 import logging
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, field_validator
 import uvicorn
 
 from modules.property_scout.crawler import FirecrawlScraper
@@ -27,7 +27,15 @@ app = FastAPI(
 # ---------------------------------------------------------------------------
 
 class ScoutRequest(BaseModel):
-    url: HttpUrl
+    url: str
+
+    @field_validator("url")
+    @classmethod
+    def must_be_http_url(cls, v: str) -> str:
+        v = v.strip()
+        if not v.startswith(("http://", "https://")):
+            raise ValueError("url must start with http:// or https://")
+        return v
 
 
 class ScoutResponse(BaseModel):
@@ -115,7 +123,7 @@ async def scout_property(request: ScoutRequest):
         extractor = PropertyExtractor()
         property_data = extractor.extract(markdown, target_url)
     except Exception as e:
-        raise HTTPException(status_code=422, detail=f"Extraction failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Extraction failed: {e}")
 
     # Step 3 — Append to Google Sheets
     try:
