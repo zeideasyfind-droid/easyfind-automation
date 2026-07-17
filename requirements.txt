@@ -2,15 +2,7 @@ fastapi
 uvicorn[standard]
 gspread
 google-auth
+google-genai
 requests
 pydantic
-openai
 python-dotenv
-fastapi
-google-auth
-gspread
-openai
-pydantic
-python-dotenv
-requests
-uvicorn[standard]

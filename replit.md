@@ -20,7 +20,7 @@ It chains three steps:
 
 - **FastAPI** + **Uvicorn** — web framework
 - **Firecrawl** — anti-bot scraping
-- **OpenAI** (`gpt-4o-2024-08-06`) — structured extraction via Pydantic
+- **Gemini** (`gemini-2.0-flash`, `google-genai` SDK) — structured extraction via Pydantic
 - **gspread** + **google-auth** — Google Sheets integration
 
 ## Running locally on Replit
@@ -35,7 +35,7 @@ uvicorn main:app --host 0.0.0.0 --port 5000 --reload
 | Secret | Purpose |
 |---|---|
 | `FIRECRAWL_API_KEY` | Firecrawl API access |
-| `OPENAI_API_KEY` | OpenAI GPT-4o access |
+| `GEMINI_API_KEY` | Gemini 2.0 Flash access |
 
 ## Google Credentials
 

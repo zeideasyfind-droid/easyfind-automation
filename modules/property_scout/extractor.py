@@ -1,8 +1,9 @@
 import re
-from typing import Optional
+import json
 from pydantic import BaseModel, Field
-from openai import OpenAI
-from config import OPENAI_API_KEY
+from google import genai
+from google.genai import types
+from config import GEMINI_API_KEY
 
 
 # ---------------------------------------------------------------------------
@@ -44,62 +45,75 @@ def normalize_financials(value: str) -> str:
     if not value or value.lower().strip() in ["none", "na", "n/a", ""]:
         return ""
 
-    # Preserve explicit "Included" label
     if "included" in value.lower():
         return "Included"
 
-    cleaned = value.lower().replace(",", "").replace("/-", "").replace("₹", "").replace("rs.", "").strip()
+    cleaned = (
+        value.lower()
+        .replace(",", "")
+        .replace("/-", "")
+        .replace("₹", "")
+        .replace("rs.", "")
+        .strip()
+    )
 
-    # Handle Lakhs conversion
     if "lakh" in cleaned:
         num_part = re.findall(r"[-+]?\d*\.\d+|\d+", cleaned)
         if num_part:
             return str(int(float(num_part[0]) * 100_000))
 
-    # Handle K (Thousands) conversion
     if "k" in cleaned:
         num_part = re.findall(r"[-+]?\d*\.\d+|\d+", cleaned)
         if num_part:
             return str(int(float(num_part[0]) * 1_000))
 
-    # Standard numerical extraction
     digits = re.findall(r"\d+", cleaned)
     return digits[0] if digits else value.strip()
 
 
 def _post_normalize(data: dict) -> dict:
     """Apply financial normalization to monetary fields after LLM extraction."""
-    financial_fields = ["rent", "maintenance", "deposit"]
-    for field in financial_fields:
-        if field in data and data[field] and data[field].lower() != "included":
+    for field in ("rent", "maintenance", "deposit"):
+        if data.get(field) and data[field].lower() != "included":
             data[field] = normalize_financials(data[field])
     return data
+
+
+# ---------------------------------------------------------------------------
+# Prompt
+# ---------------------------------------------------------------------------
+
+SYSTEM_PROMPT = """You are a precise property data extraction agent for the Indian real estate market.
+Given raw markdown content from a property listing page, extract every field listed below and return ONLY a valid JSON object — no markdown fences, no commentary.
+
+Fields to extract:
+portal_name, portal_url, bhk, bathroom, balcony, utility, rent, maintenance, deposit,
+sqft, floor, available_from, preferred_tenant, pets, apartment_type, apartment_name,
+owner_name, owner_contact, location, maps_link
+
+Rules:
+- Extract ONLY what is explicitly stated; do not guess or fabricate values.
+- Missing fields → empty string "".
+- rent / deposit / maintenance → plain numeric string (e.g. "45000"). If maintenance is included in rent, use "Included".
+- floor → "CurrentFloor/TotalFloors" format (e.g. "3/5", "Ground/4").
+- bhk → digit only (e.g. "3", not "3BHK").
+- portal_url → always set to the Source URL provided.
+- Return ONLY the JSON object."""
 
 
 # ---------------------------------------------------------------------------
 # LLM Extraction
 # ---------------------------------------------------------------------------
 
-SYSTEM_PROMPT = """You are a precise property data extraction agent for the Indian real estate market.
-Given raw markdown content from a property listing page, extract every field from the provided JSON schema.
-
-Rules:
-- Extract ONLY what is explicitly stated in the content; do not guess or fabricate values.
-- For any field that is genuinely absent, return an empty string "".
-- Rent, Deposit, and Maintenance must be plain numeric strings (e.g. "45000"), unless Maintenance is included in rent (return "Included").
-- Floor format must be "CurrentFloor/TotalFloors" (e.g. "3/5", "Ground/4").
-- BHK must be the digit only (e.g. "3", not "3BHK").
-- Return ONLY the JSON object — no commentary, no markdown fences.
-"""
-
-
 class PropertyExtractor:
-    """Extracts structured property data from raw markdown using OpenAI structured outputs."""
+    """Extracts structured property data from raw markdown using Gemini."""
+
+    MODEL = "gemini-2.0-flash"
 
     def __init__(self):
-        if not OPENAI_API_KEY:
-            raise EnvironmentError("OPENAI_API_KEY is not set.")
-        self.client = OpenAI(api_key=OPENAI_API_KEY)
+        if not GEMINI_API_KEY:
+            raise EnvironmentError("GEMINI_API_KEY is not set.")
+        self.client = genai.Client(api_key=GEMINI_API_KEY)
 
     def extract(self, markdown_content: str, source_url: str) -> PropertySchema:
         """
@@ -107,7 +121,7 @@ class PropertyExtractor:
 
         Args:
             markdown_content: Raw markdown from Firecrawl.
-            source_url: The original listing URL (injected into portal_url field).
+            source_url: The original listing URL (always injected into portal_url).
 
         Returns:
             A fully validated and normalized PropertySchema instance.
@@ -117,23 +131,29 @@ class PropertyExtractor:
             f"---BEGIN LISTING CONTENT---\n{markdown_content[:12000]}\n---END LISTING CONTENT---"
         )
 
-        response = self.client.beta.chat.completions.parse(
-            model="gpt-4o-2024-08-06",
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": user_message},
-            ],
-            response_format=PropertySchema,
-            temperature=0,
+        response = self.client.models.generate_content(
+            model=self.MODEL,
+            contents=user_message,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_PROMPT,
+                temperature=0,
+                response_mime_type="application/json",
+            ),
         )
 
-        parsed: PropertySchema = response.choices[0].message.parsed
+        raw_json = response.text.strip()
 
-        # Ensure portal_url is always the original URL
-        data = parsed.model_dump()
+        # Strip markdown fences defensively
+        if raw_json.startswith("```"):
+            raw_json = re.sub(r"^```[a-z]*\n?", "", raw_json)
+            raw_json = re.sub(r"\n?```$", "", raw_json).strip()
+
+        data = json.loads(raw_json)
+
+        # Always override portal_url with the actual source
         data["portal_url"] = source_url
 
-        # Apply post-extraction financial normalization
+        # Post-extraction financial normalization
         data = _post_normalize(data)
 
         return PropertySchema(**data)

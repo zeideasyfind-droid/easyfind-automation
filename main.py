@@ -39,12 +39,16 @@ class ScoutResponse(BaseModel):
 
 @app.on_event("startup")
 async def startup_validation():
-    from config import validate_config
+    from config import write_credentials_from_env, validate_config
+    import logging
+    # Write credentials.json from secret before validation
+    try:
+        write_credentials_from_env()
+    except EnvironmentError as e:
+        logging.error(f"[CREDENTIALS] {e}")
     try:
         validate_config()
     except EnvironmentError as e:
-        # Log clearly but don't crash — lets the health check endpoint still respond
-        import logging
         logging.error(f"[CONFIG] {e}")
 
 
