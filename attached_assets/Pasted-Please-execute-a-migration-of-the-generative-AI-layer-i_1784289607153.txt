@@ -1,0 +1,33 @@
+Please execute a migration of the generative AI layer in our Property Scout module from AI Studio (google-genai) to Google Cloud Vertex AI (google-cloud-aiplatform) based on the following specifications:
+
+1. Dynamic Authentication (Local Dev vs Production):
+   - Modify the app startup logic in main.py. If the environment variable GOOGLE_APPLICATION_CREDENTIALS is set, let the application use it directly. 
+   - If it is NOT set, check if the GOOGLE_SERVICE_ACCOUNT_JSON secret exists; if present, write it to an absolute path (e.g., /home/runner/workspace/credentials.json) and set os.environ["GOOGLE_APPLICATION_CREDENTIALS"] to that path programmatically at runtime. 
+   - Ensure that in production (Cloud Run), if no secret file is present, the app safely defaults to native Application Default Credentials (ADC).
+
+2. Dependency Management:
+   - Update requirements.txt: Remove 'google-genai' and add 'google-cloud-aiplatform'.
+
+3. Extractor Migration (modules/property_scout/extractor.py):
+   - Use 'from vertexai.generative_models import GenerativeModel, GenerationConfig'.
+   - Initialize Vertex AI using: Project ID: "easyfind-webhook", Location: "asia-south1".
+   - Instantiate the model using GenerativeModel("gemini-1.5-flash").
+
+4. Structured Output Configuration:
+   - Enforce an OpenAPI-style dictionary format for the response_schema passed inside GenerationConfig(response_mime_type="application/json", response_schema=...).
+   - The schema must strictly dictate these string fields:
+     {
+       "portal_name", "portal_url", "bhk", "bathroom", "balcony", "utility", 
+       "rent", "maintenance", "deposit", "sqft", "floor", "available_from", 
+       "preferred_tenant", "pets", "apartment_type", "apartment_name", 
+       "owner_name", "owner_contact", "location", "maps_link", 
+       "furnishing", "veg_nonveg"
+     }
+   - Ensure the furnishing field normalizes to "Fully Furnished" / "Semi Furnished" / "Unfurnished".
+   - Ensure the veg_nonveg field normalizes to "Any" / "Veg only" / "Veg or egg".
+   - Retain the custom 'normalize_financials' formatting logic to scrub rent, deposit, and maintenance strings into raw clean numbers after parsing.
+
+5. Data Integrity Protection (sheets_sync.py):
+   - Preserve the strict 24-column mapping format to your tracking sheet (April 2026 - March 2027 tab).
+   - Columns A (Date added), B (Onboarding Status), T (Negotiations), and U (Visit Timings) must remain strictly untouched (passed as blanks or skipped) for manual operational use. 
+   - Mapped data fields must drop cleanly into columns C through S, and V through W.

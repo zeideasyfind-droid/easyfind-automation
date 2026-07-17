@@ -1,0 +1,30 @@
+Developer Task: Transition Property Scout to Google Cloud Vertex AI
+Context: We are moving the generative AI layer from Google AI Studio (google-genai) to Google Cloud Vertex AI (google-cloud-aiplatform) within project easyfind-webhook.
+
+1. Authentication & Credentials
+Production Environment (Cloud Run): The service account 934766941745-compute@developer.gserviceaccount.com has already been granted the Vertex AI User role. Do not use JSON key files in production; the SDK will automatically discover credentials via Application Default Credentials (ADC).
+Local Development: Check main.py or startup configs to find where the GOOGLE_SERVICE_ACCOUNT_JSON secret is written to disk (e.g., credentials.json). Ensure the GOOGLE_APPLICATION_CREDENTIALS environment variable is set to that absolute path for local testing only.
+2. Dependency Management
+Update requirements.txt:
+Remove: google-genai
+Add: google-cloud-aiplatform
+3. Extractor Migration (modules/property_scout/extractor.py)
+Imports: Use from vertexai.generative_models import GenerativeModel, GenerationConfig, Schema.
+Initialization: Initialize the SDK targeting:
+Project ID: easyfind-webhook
+Location: asia-south1
+Model Selection: Use the gemini-1.5-flash model for optimal speed and cost efficiency.
+4. Structured JSON Output & Schema Handling
+Configuration: Use GenerationConfig(response_mime_type="application/json").
+Response Schema: Define a strict response_schema using the Schema class to force the model to return valid JSON. Ensure the schema explicitly includes the following fields:
+furnishing (Type: String)
+veg_nonveg (Type: String)
+All existing inventory fields.
+Financial Logic: Maintain the custom normalize_financials function to ensure rent, deposit, and maintenance strings are cleaned after extraction.
+5. Data Integrity & Syncing
+Sheets Integration: Ensure the writing logic in sheets_sync.py is preserved.
+Protect Columns: Columns A, B, T, and U must remain untouched for manual user entry.
+Matrix Populating: Data should populate the remaining slots in the 24-column matrix accurately.
+6. Validation Step
+Before deployment, verify that the Vertex AI API and Cloud Resource Manager API remain enabled in the project console.
+Test a single extraction locally using the asia-south1 endpoint to confirm regional data residency.
