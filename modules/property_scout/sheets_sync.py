@@ -78,7 +78,7 @@ class GoogleSheetsSync:
             data.get("maintenance", ""),         # Q – Maintenance
             data.get("deposit", ""),             # R – Deposit
             data.get("available_from", ""),      # S – Available From
-            data.get("negotiations", ""),        # T – Negotiations
+            "",                                  # T – Negotiations (manual)
             "",                                  # U – Visit Timings (manual)
             data.get("portal_name", ""),         # V – Portal
             data.get("portal_url", ""),          # W – Url
