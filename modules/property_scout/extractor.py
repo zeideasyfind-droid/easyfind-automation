@@ -7,30 +7,46 @@ from config import GEMINI_API_KEY
 
 
 # ---------------------------------------------------------------------------
-# Data Contract
+# Data Contract  (fields ordered to match sheet columns A→X)
 # ---------------------------------------------------------------------------
 
 class PropertySchema(BaseModel):
-    portal_name: str = Field(..., description="Name of the portal (e.g., 99acres, MagicBricks, Housing)")
-    portal_url: str = Field(..., description="The direct URL of the property listing provided")
-    bhk: str = Field(..., description="Number of bedrooms, normalized to integer string (e.g., '2', '3', '4')")
-    bathroom: str = Field(..., description="Number of bathrooms (e.g., '2', '3')")
-    balcony: str = Field(..., description="Number of balconies (e.g., '1', '2')")
-    utility: str = Field(..., description="Availability of utility area or servant room (e.g., 'Yes', 'No')")
-    rent: str = Field(..., description="Monthly rent normalized as a clean number string without characters (e.g., '45000')")
-    maintenance: str = Field(..., description="Maintenance cost normalized to numeric string. If included in rent, explicitly state 'Included'")
-    deposit: str = Field(..., description="Security deposit normalized to numeric string (e.g., '200000')")
-    sqft: str = Field(..., description="Super built-up or carpet area in numbers only (e.g., '1200')")
-    floor: str = Field(..., description="Current floor / Total floors format (e.g., '3/5', 'Ground/4', '2/8')")
-    available_from: str = Field(..., description="Date or availability state (e.g., 'Immediate', '2026-05-01')")
-    preferred_tenant: str = Field(..., description="Tenant preference (e.g., 'Family', 'Bachelors', 'Anyone')")
-    pets: str = Field(..., description="Pet policy details if mentioned, otherwise leave blank")
-    apartment_type: str = Field(..., description="Type: Multi-storey Apartment, Independent House, Villa, Penthouse")
+    # --- Sheet cols C-K ---
+    location: str = Field(..., description="Specific micro-market/locality (e.g., 'Kasavanahalli', 'Horamavu')")
     apartment_name: str = Field(..., description="Name of the gated community/building (e.g., 'Sandeep Square')")
     owner_name: str = Field(..., description="Name of the poster/owner if listed")
     owner_contact: str = Field(..., description="Contact numbers found in the text")
-    location: str = Field(..., description="Specific micro-market/locality (e.g., 'Kasavanahalli', 'Horamavu')")
-    maps_link: str = Field(..., description="Google Maps URL if extracted directly from metadata or text")
+    bhk: str = Field(..., description="Number of bedrooms — digit only (e.g., '2', '3', '4')")
+    bathroom: str = Field(..., description="Number of bathrooms (e.g., '2', '3')")
+    balcony: str = Field(..., description="Number of balconies (e.g., '1', '2')")
+    sqft: str = Field(..., description="Super built-up or carpet area in sq ft — numbers only (e.g., '1200')")
+    floor: str = Field(..., description="Current floor / Total floors (e.g., '3/5', 'Ground/4', '2/8')")
+
+    # --- Sheet col L ---
+    furnishing: str = Field(..., description="Furnishing status (e.g., 'Fully Furnished', 'Semi Furnished', 'Unfurnished')")
+
+    # --- Sheet cols M-O ---
+    preferred_tenant: str = Field(..., description="Tenant preference (e.g., 'Family', 'Bachelors', 'Anyone')")
+    veg_nonveg: str = Field(..., description="Food preference policy (e.g., 'Any', 'Veg only', 'Veg or egg')")
+    pets: str = Field(..., description="Pet policy (e.g., 'Allowed', 'Not allowed', 'Small pet')")
+
+    # --- Sheet cols P-S ---
+    rent: str = Field(..., description="Monthly rent — plain numeric string (e.g., '45000')")
+    maintenance: str = Field(..., description="Maintenance cost — numeric string, or 'Included' if part of rent")
+    deposit: str = Field(..., description="Security deposit — plain numeric string (e.g., '200000')")
+    available_from: str = Field(..., description="Availability date or state (e.g., 'Immediate', '2026-05-01')")
+
+    # --- Sheet col T ---
+    negotiations: str = Field(..., description="Negotiation terms if mentioned (e.g., 'Slightly negotiable', 'Fixed', 'Negotiable on deposit')")
+
+    # --- Sheet cols V-W ---
+    portal_name: str = Field(..., description="Name of the portal (e.g., '99acres', 'MagicBricks', 'Housing', 'MyGate')")
+    portal_url: str = Field(..., description="The direct URL of the property listing")
+
+    # --- Extra fields (extracted for completeness, not written to sheet) ---
+    utility: str = Field(..., description="Availability of utility/servant room (e.g., 'Yes', 'No')")
+    apartment_type: str = Field(..., description="Property type: Multi-storey Apartment, Independent House, Villa, Penthouse")
+    maps_link: str = Field(..., description="Google Maps URL if present in metadata or text")
 
 
 # ---------------------------------------------------------------------------
@@ -39,13 +55,12 @@ class PropertySchema(BaseModel):
 
 def normalize_financials(value: str) -> str:
     """
-    Advanced Normalization Engine:
-    Converts formats like 'Rs. 45k', '45,000/-', '2.5 Lakhs' into clean standard numbers.
+    Converts formats like 'Rs. 45k', '45,000/-', '2.5 Lakhs' into clean numeric strings.
     """
     if not value or value.lower().strip() in ["none", "na", "n/a", ""]:
         return ""
 
-    if "included" in value.lower():
+    if "included" in value.lower() or "incl" in value.lower():
         return "Included"
 
     cleaned = (
@@ -57,7 +72,7 @@ def normalize_financials(value: str) -> str:
         .strip()
     )
 
-    if "lakh" in cleaned:
+    if "lakh" in cleaned or cleaned.endswith("l"):
         num_part = re.findall(r"[-+]?\d*\.\d+|\d+", cleaned)
         if num_part:
             return str(int(float(num_part[0]) * 100_000))
@@ -74,8 +89,9 @@ def normalize_financials(value: str) -> str:
 def _post_normalize(data: dict) -> dict:
     """Apply financial normalization to monetary fields after LLM extraction."""
     for field in ("rent", "maintenance", "deposit"):
-        if data.get(field) and data[field].lower() != "included":
-            data[field] = normalize_financials(data[field])
+        val = data.get(field, "")
+        if val and val.lower() not in ("included", "incl", "inc"):
+            data[field] = normalize_financials(val)
     return data
 
 
@@ -84,20 +100,29 @@ def _post_normalize(data: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 SYSTEM_PROMPT = """You are a precise property data extraction agent for the Indian real estate market.
-Given raw markdown content from a property listing page, extract every field listed below and return ONLY a valid JSON object — no markdown fences, no commentary.
+Given raw markdown content from a property listing page, extract every field below and return ONLY a valid JSON object — no markdown fences, no commentary.
 
 Fields to extract:
-portal_name, portal_url, bhk, bathroom, balcony, utility, rent, maintenance, deposit,
-sqft, floor, available_from, preferred_tenant, pets, apartment_type, apartment_name,
-owner_name, owner_contact, location, maps_link
+location, apartment_name, owner_name, owner_contact, bhk, bathroom, balcony, sqft, floor,
+furnishing, preferred_tenant, veg_nonveg, pets,
+rent, maintenance, deposit, available_from, negotiations,
+portal_name, portal_url,
+utility, apartment_type, maps_link
 
 Rules:
-- Extract ONLY what is explicitly stated; do not guess or fabricate values.
-- Missing fields → empty string "".
-- rent / deposit / maintenance → plain numeric string (e.g. "45000"). If maintenance is included in rent, use "Included".
+- Extract ONLY what is explicitly stated; never guess or fabricate.
+- Missing / not mentioned fields → empty string "".
+- rent / deposit → plain numeric string (e.g. "45000"). Handle "65k" → "65000", "2.5L" → "250000".
+- maintenance → numeric string, or "Included" if explicitly stated as included in rent.
 - floor → "CurrentFloor/TotalFloors" format (e.g. "3/5", "Ground/4").
 - bhk → digit only (e.g. "3", not "3BHK").
+- furnishing → normalize to one of: "Fully Furnished", "Semi Furnished", "Unfurnished", or a brief description if unusual.
+- veg_nonveg → normalize to one of: "Any", "Veg only", "Veg or egg" — leave blank if not mentioned.
+- pets → normalize to one of: "Allowed", "Not allowed", or a brief note (e.g. "Small pet allowed").
+- preferred_tenant → normalize to one of: "Family", "Bachelors", "Anyone", or a brief description.
+- negotiations → brief note on negotiability if mentioned; blank if not.
 - portal_url → always set to the Source URL provided.
+- portal_name → infer from the URL domain (e.g. "99acres", "MagicBricks", "Housing", "MyGate", "CommonFloor").
 - Return ONLY the JSON object."""
 
 
@@ -106,7 +131,7 @@ Rules:
 # ---------------------------------------------------------------------------
 
 class PropertyExtractor:
-    """Extracts structured property data from raw markdown using Gemini."""
+    """Extracts structured property data from raw markdown using Gemini 2.0 Flash."""
 
     MODEL = "gemini-2.0-flash"
 
